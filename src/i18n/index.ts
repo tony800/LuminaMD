@@ -6,6 +6,7 @@ export type LocaleMode = 'auto' | 'zh-CN' | 'en-US';
 export type ResolvedLocale = 'zh-CN' | 'en-US';
 
 const STORAGE_LOCALE_KEY = 'luminamd_locale_mode';
+const STORAGE_INSTALLER_SYNC_KEY = 'luminamd_installer_sync_ts';
 
 function detectNavigatorLocale(): ResolvedLocale {
   if (typeof navigator !== 'undefined') {
@@ -94,14 +95,22 @@ export async function initI18n(): Promise<void> {
   }
   try {
     const { invoke } = await import('@tauri-apps/api/core');
-    const preferred = await invoke<string>('get_preferred_locale');
-    const resolved: ResolvedLocale = preferred.toLowerCase().startsWith('zh')
+    const res = await invoke<{ locale: string; installerMtime: number }>('get_preferred_locale');
+    const resolved: ResolvedLocale = res.locale.toLowerCase().startsWith('zh')
       ? 'zh-CN'
       : 'en-US';
-    if (resolved !== systemOrInstallerLocale) {
-      systemOrInstallerLocale = resolved;
-      emitChange();
+    systemOrInstallerLocale = resolved;
+
+    if (res.installerMtime > 0) {
+      const mtimeStr = String(res.installerMtime);
+      const prevSync = localStorage.getItem(STORAGE_INSTALLER_SYNC_KEY);
+      if (prevSync !== mtimeStr) {
+        localStorage.setItem(STORAGE_INSTALLER_SYNC_KEY, mtimeStr);
+        currentMode = 'auto';
+        localStorage.setItem(STORAGE_LOCALE_KEY, 'auto');
+      }
     }
+    emitChange();
   } catch {
     // ignore in non-Tauri or fallback
   }

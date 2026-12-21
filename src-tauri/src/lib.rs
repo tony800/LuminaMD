@@ -405,28 +405,52 @@ unsafe extern "system" {
     fn GetUserDefaultUILanguage() -> u16;
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferredLocale {
+    pub locale: String,
+    pub installer_mtime: u64,
+}
+
 #[tauri::command]
-fn get_preferred_locale(app: tauri::AppHandle) -> String {
+fn get_preferred_locale(app: tauri::AppHandle) -> PreferredLocale {
     if let Ok(dir) = app.path().app_local_data_dir() {
         let marker = dir.join("installer-locale.txt");
         if let Ok(content) = fs::read_to_string(&marker) {
             let trimmed = content.trim();
             if trimmed == "zh-CN" || trimmed == "en-US" {
-                return trimmed.to_string();
+                let mtime = fs::metadata(&marker)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                return PreferredLocale {
+                    locale: trimmed.to_string(),
+                    installer_mtime: mtime,
+                };
             }
         }
     }
     #[cfg(target_os = "windows")]
     {
         let lang_id = unsafe { GetUserDefaultUILanguage() };
-        if (lang_id & 0x3FF) == 0x04 {
-            return "zh-CN".to_string();
-        }
-        return "en-US".to_string();
+        let locale = if (lang_id & 0x3FF) == 0x04 {
+            "zh-CN".to_string()
+        } else {
+            "en-US".to_string()
+        };
+        return PreferredLocale {
+            locale,
+            installer_mtime: 0,
+        };
     }
     #[cfg(not(target_os = "windows"))]
     {
-        "en-US".to_string()
+        PreferredLocale {
+            locale: "en-US".to_string(),
+            installer_mtime: 0,
+        }
     }
 }
 
